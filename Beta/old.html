@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Générateur de devis — Dispositif de Secours (Avancé)</title>
+  <style>
+    :root{--accent:#0b6;--muted:#666;--danger:#c62828}
+    body{font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial;margin:0;padding:20px;background:#f6f7fb}
+    .app{max-width:1200px;margin:0 auto;background:#fff;border-radius:12px;padding:20px;box-shadow:0 8px 30px rgba(10,10,20,0.06)}
+    header{display:flex;align-items:center;gap:12px}
+    header img{height:64px;width:64px;object-fit:contain;border-radius:8px;background:#fff;border:1px solid #eee;padding:6px}
+    h1{margin:0;font-size:20px}
+    label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+    input,select,textarea,button{font-family:inherit}
+    input,select,textarea{width:100%;padding:8px;border:1px solid #e3e6ef;border-radius:8px;font-size:14px}
+    .row{display:flex;gap:12px}
+    .col{flex:1}
+    .card{background:#fbfdff;padding:12px;border-radius:10px;border:1px solid #eef2ff;margin-top:12px}
+    table{width:100%;border-collapse:collapse;margin-top:8px}
+    th,td{padding:8px;border-bottom:1px solid #eee;text-align:left}
+    .actions{display:flex;gap:8px;align-items:center}
+    button{padding:8px 12px;border-radius:8px;border:0;background:var(--accent);color:#003;cursor:pointer}
+    button.ghost{background:#eef}
+    .total{font-weight:700;font-size:18px}
+    .small{font-size:12px;color:#888}
+    .flex{display:flex;gap:8px;align-items:center}
+    .right{margin-left:auto}
+    .line-item input{width:80px}
+    .controls{display:flex;gap:8px}
+    .banner{background:var(--danger);color:#fff;padding:10px;border-radius:8px;margin-bottom:12px}
+    .hidden{display:none}
+    .file-note{font-size:12px;color:#666}
+    @media(max-width:900px){.row{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div style="display:flex;align-items:center;gap:12px;flex:1">
+        <div>
+          <img id="logoPreview" src="" alt="Logo" class="hidden"/>
+        </div>
+        <div>
+          <h1>Générateur de devis — DPS & Conventions</h1>
+          <div class="small">Créez le devis, la convention, les annexes et le dossier DPS complet, prêt à imprimer / envoyer.</div>
+        </div>
+      </div>
+      <div style="width:220px;text-align:right">
+        <label style="font-size:12px;color:var(--muted)">Logo (PNG/JPG)</label>
+        <input id="logoInput" type="file" accept="image/*" />
+      </div>
+    </header>
+
+    <div id="bannerMissing" class="banner hidden">Attention — un ou plusieurs champs obligatoires manquent : <span id="bannerList"></span></div>
+
+    <div class="card">
+      <div class="row">
+        <div class="col">
+          <label>Client / Événement</label>
+          <input id="clientName" placeholder="Ex : Festival La Fête" />
+        </div>
+        <div style="width:160px">
+          <label>Date</label>
+          <input id="eventDate" type="date" />
+        </div>
+        <div style="width:140px">
+          <label>Lieu (ville)</label>
+          <input id="city" placeholder="Saint-Étienne" />
+        </div>
+        <div style="width:150px">
+          <label>Référence devis</label>
+          <input id="devisRef" placeholder="DPS-2025-001" />
+        </div>
+      </div>
+      <div style="margin-top:12px">
+        <label>Infos structure (éditables)</label>
+        <textarea id="structureInfo" rows="3">Protection Civile — Antenne de Saint-Étienne
+47-49 rue Gauthier Dumont
+42000 Saint-Étienne
+SIRET : 39923150500039
+Tél : 06 31 72 83 91</textarea>
+      </div>
+
+      <div style="margin-top:12px;display:flex;gap:12px;align-items:center">
+        <div style="flex:1">
+          <label>Importer modèle depuis Excel (client-side)</label>
+          <input id="xlsxInput" type="file" accept=".xlsx,.xls" />
+          <div class="file-note">Ou utilisez le modèle serveur : <code>/mnt/data/DPS_STE0029.xlsx</code> (disponible côté serveur si vous hébergez).</div>
+        </div>
+        <div style="width:220px">
+          <label>Sauvegarde / Stockage</label>
+          <div style="display:flex;gap:8px">
+            <button id="saveDb">Enregistrer (IndexedDB)</button>
+            <button id="exportJson" class="ghost">Exporter .json</button>
+          </div>
+          <div class="small" style="margin-top:6px">Historique disponible localement (IndexedDB).</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div><strong>Lignes du devis</strong><div class="small">Ajoutez les postes (équipes, matériels, heures) — prix unitaire et quantités.</div></div>
+        <div class="controls">
+          <button id="addRowBtn" class="ghost">+ Ajouter une ligne</button>
+          <button id="resetBtn" class="ghost">Réinitialiser</button>
+        </div>
+      </div>
+
+      <table id="linesTable">
+        <thead>
+          <tr><th>Poste</th><th>Description</th><th>Quantité</th><th>Unité</th><th>PU HT</th><th>TVA</th><th>Montant HT</th><th></th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+
+      <div style="display:flex;justify-content:flex-end;gap:16px;margin-top:12px;align-items:center">
+        <div class="small">Remise (%) <input id="remise" type="number" min="0" max="100" value="0" style="width:72px;margin-left:6px"/></div>
+        <div class="total">Total HT : <span id="totalHt">0.00</span> €</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;align-items:flex-start;gap:12px">
+        <div style="flex:1">
+          <label>Message pour le prestataire (corps du mail)</label>
+          <textarea id="mailBody" rows="4">Bonjour,%0A%0AVous trouverez ci-joint notre devis pour le dispositif de secours prévu le [date].%0A%0ACordialement,%0A[Nom de la structure]</textarea>
+        </div>
+        <div style="width:260px;display:flex;flex-direction:column;gap:8px">
+          <label>Actions</label>
+          <button id="previewBtn">Aperçu / Imprimer (Devis seul)</button>
+          <button id="generatePack">Générer Dossier Complet (Devis + Convention + Annexes + DPS)</button>
+          <button id="downloadCsv">Télécharger CSV</button>
+          <button id="downloadJson" class="ghost">Télécharger JSON</button>
+          <button id="mailtoBtn" class="ghost">Ouvrir mail pré-rempli</button>
+        </div>
+      </div>
+      <div class="small" style="margin-top:8px">Le bouton <strong>Générer Dossier Complet</strong> produit un document multi-parties préformaté prêt à imprimer (chaque partie sur sa page) et enregistre automatiquement le dossier en base locale.</div>
+    </div>
+
+    <div style="height:12px"></div>
+    <div class="small">Fichier source Excel (modèles/tarifs) : <code>/mnt/data/DPS_STE0029.xlsx</code></div>
+
+  </div>
+
+  <template id="rowTemplate">
+    <tr class="line-item">
+      <td><input class="postename" placeholder="Ex : Équipe secouriste"/></td>
+      <td><input class="desc" placeholder="Ex : 2 secouristes + matériel"/></td>
+      <td><input class="qty" type="number" min="0" value="1"/></td>
+      <td><input class="unit" value="h"/></td>
+      <td><input class="pu" type="number" min="0" value="0" step="0.01"/></td>
+      <td><input class="tva" type="number" min="0" value="20" style="width:64px"/></td>
+      <td class="montant">0.00</td>
+      <td><button class="del">Suppr</button></td>
+    </tr>
+  </template>
+
+<script>
+// Basic helpers
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const tpl = document.getElementById('rowTemplate');
+const tbody = document.querySelector('#linesTable tbody');
+
+// Elements
+const addRowBtn = $('#addRowBtn');
+const totalHtSpan = $('#totalHt');
+const remiseInput = $('#remise');
+const previewBtn = $('#previewBtn');
+const generatePack = $('#generatePack');
+const downloadCsv = $('#downloadCsv');
+const downloadJson = $('#downloadJson');
+const mailtoBtn = $('#mailtoBtn');
+const resetBtn = $('#resetBtn');
+const saveDbBtn = $('#saveDb');
+const exportJsonBtn = $('#exportJson');
+const xlsxInput = $('#xlsxInput');
+const banner = $('#bannerMissing');
+const bannerList = $('#bannerList');
+const logoInput = $('#logoInput');
+const logoPreview = $('#logoPreview');
+
+// IndexedDB simple wrapper
+function openDb(){
+  return new Promise((resolve, reject)=>{
+    const r = indexedDB.open('devis_dps_db',1);
+    r.onupgradeneeded = ()=>{ r.result.createObjectStore('devis',{keyPath:'id'}); };
+    r.onsuccess = ()=> resolve(r.result);
+    r.onerror = ()=> reject(r.error);
+  });
+}
+async function saveToDb(obj){
+  const db = await openDb();
+  return new Promise((res,rej)=>{
+    const tx = db.transaction('devis','readwrite');
+    const store = tx.objectStore('devis');
+    obj.id = obj.id || ('d'+Date.now());
+    store.put(obj);
+    tx.oncomplete = ()=>{ res(obj.id); db.close(); };
+    tx.onerror = ()=> rej(tx.error);
+  });
+}
+
+// Rows
+function createRow(data){
+  const node = tpl.content.cloneNode(true);
+  const tr = node.querySelector('tr');
+  if(data){
+    tr.querySelector('.postename').value = data.name||'';
+    tr.querySelector('.desc').value = data.desc||'';
+    tr.querySelector('.qty').value = data.qty||1;
+    tr.querySelector('.unit').value = data.unit||'h';
+    tr.querySelector('.pu').value = data.pu||0;
+    tr.querySelector('.tva').value = data.tva||20;
+  }
+  attachRowEvents(tr);
+  tbody.appendChild(node);
+}
+function attachRowEvents(tr){
+  const qty = tr.querySelector('.qty');
+  const pu = tr.querySelector('.pu');
+  const tva = tr.querySelector('.tva');
+  const del = tr.querySelector('.del');
+  const montant = tr.querySelector('.montant');
+  const inputs = [qty,pu,tva, tr.querySelector('.postename'), tr.querySelector('.desc'), tr.querySelector('.unit')];
+  function recompute(){
+    const q = parseFloat(qty.value)||0;
+    const p = parseFloat(pu.value)||0;
+    const m = q*p;
+    montant.textContent = m.toFixed(2);
+    saveAndRecalc();
+  }
+  inputs.forEach(i=>i.addEventListener('input',recompute));
+  del.addEventListener('click',()=>{ tr.remove(); saveAndRecalc(); });
+  recompute();
+}
+
+function getLines(){
+  return Array.from(tbody.querySelectorAll('tr')).map(tr=>({
+    name: tr.querySelector('.postename').value,
+    desc: tr.querySelector('.desc').value,
+    qty: parseFloat(tr.querySelector('.qty').value)||0,
+    unit: tr.querySelector('.unit').value,
+    pu: parseFloat(tr.querySelector('.pu').value)||0,
+    tva: parseFloat(tr.querySelector('.tva').value)||0,
+    montant: parseFloat(tr.querySelector('.montant').textContent)||0
+  }));
+}
+
+function computeTotals(){
+  const lines = getLines();
+  let total = lines.reduce((s,l)=>s + (l.qty*l.pu),0);
+  const remise = parseFloat(remiseInput.value)||0;
+  total = total * (1 - remise/100);
+  totalHtSpan.textContent = total.toFixed(2);
+  return {total,lines,remise};
+}
+
+function validate(){
+  const miss = [];
+  if(!$('#clientName').value.trim()) miss.push('Nom du client');
+  if(!$('#eventDate').value.trim()) miss.push('Date');
+  if(!$('#city').value.trim()) miss.push('Ville');
+  const lines = getLines();
+  if(lines.length===0) miss.push('Au moins une ligne de devis');
+  else{
+    const validLine = lines.some(l=> l.name && l.qty>0 && l.pu>0);
+    if(!validLine) miss.push('Lignes valides (quantité & PU)');
+  }
+  if(miss.length){ banner.classList.remove('hidden'); bannerList.textContent = miss.join(', '); return false; }
+  banner.classList.add('hidden'); bannerList.textContent=''; return true;
+}
+
+function saveAndRecalc(){
+  computeTotals();
+  const state = {
+    clientName: $('#clientName').value,
+    eventDate: $('#eventDate').value,
+    city: $('#city').value,
+    devisRef: $('#devisRef').value,
+    structureInfo: $('#structureInfo').value,
+    mailBody: $('#mailBody').value,
+    remise: $('#remise').value,
+    lines: getLines(),
+    logoData: logoPreview.src || ''
+  };
+  localStorage.setItem('devis_dps_v2', JSON.stringify(state));
+  validate();
+}
+
+function loadState(){
+  const raw = localStorage.getItem('devis_dps_v2');
+  if(!raw) return;
+  try{ const s = JSON.parse(raw);
+    $('#clientName').value = s.clientName||'';
+    $('#eventDate').value = s.eventDate||'';
+    $('#city').value = s.city||'';
+    $('#devisRef').value = s.devisRef||'';
+    $('#structureInfo').value = s.structureInfo||$('#structureInfo').value;
+    $('#mailBody').value = s.mailBody||$('#mailBody').value;
+    $('#remise').value = s.remise||0;
+    if(s.logoData){ logoPreview.src = s.logoData; logoPreview.classList.remove('hidden'); }
+    tbody.innerHTML=''; (s.lines||[]).forEach(l=>createRow(l)); saveAndRecalc();
+  }catch(e){console.warn(e)}
+}
+
+// UI actions
+addRowBtn.addEventListener('click',()=>createRow());
+remiseInput.addEventListener('input',saveAndRecalc);
+$('#clientName').addEventListener('input',saveAndRecalc);
+$('#eventDate').addEventListener('input',saveAndRecalc);
+$('#city').addEventListener('input',saveAndRecalc);
+$('#devisRef').addEventListener('input',saveAndRecalc);
+$('#structureInfo').addEventListener('input',saveAndRecalc);
+$('#mailBody').addEventListener('input',saveAndRecalc);
+resetBtn.addEventListener('click',()=>{ if(confirm('Supprimer toutes les lignes et réinitialiser le devis ?')){ localStorage.removeItem('devis_dps_v2'); location.reload(); }});
+
+previewBtn.addEventListener('click',()=>{ if(!validate()) return alert('Complétez les champs manquants indiqués en rouge.'); const {total,lines,remise} = computeTotals(); const html = buildPreviewHtml(total,lines,remise,false); const w = window.open('','_blank'); w.document.write(html); w.document.close(); });
+
+generatePack.addEventListener('click', async ()=>{
+  if(!validate()) return alert('Complétez les champs manquants indiqués en rouge.');
+  const {total,lines,remise} = computeTotals();
+  // save to IndexedDB
+  const state = buildState();
+  try{ await saveToDb(state); }catch(e){console.warn('save db',e)}
+  // also export json file
+  downloadBlob(JSON.stringify(state,null,2), `${state.devisRef||'devis'}-${Date.now()}.json`, 'application/json');
+  // open multi-section printable doc
+  const html = buildPreviewHtml(total,lines,remise,true);
+  const w = window.open('','_blank'); w.document.write(html); w.document.close();
+});
+
+downloadCsv.addEventListener('click',()=>{
+  const {lines, total, remise} = computeTotals();
+  let csv = 'Poste;Description;Quantité;Unité;PU;TVA;Montant HT\n';
+  lines.forEach(l=>{
+    csv += `${escapeCsv(l.name)};${escapeCsv(l.desc)};${l.qty};${l.unit};${l.pu};${l.tva};${(l.qty*l.pu).toFixed(2)}\n`;
+  });
+  csv += `;;;;;Remise;${remise}%\n`;
+  csv += `;;;;;Total HT;${total.toFixed(2)}\n`;
+  downloadBlob(csv,'devis.csv','text/csv');
+});
+
+downloadJson.addEventListener('click',()=>{
+  const state = buildState();
+  downloadBlob(JSON.stringify(state, null, 2),'devis.json','application/json');
+});
+
+mailtoBtn.addEventListener('click',()=>{
+  if(!validate()) return alert('Complétez les champs manquants indiqués en rouge.');
+  const {total,lines,remise} = computeTotals();
+  const subject = encodeURIComponent(`Devis DPS - ${$('#devisRef').value || ''} ${$('#clientName').value || ''}`);
+  let body = `${$('#mailBody').value}\n\n`;
+  body += `Référence: ${$('#devisRef').value}\nDate: ${$('#eventDate').value}\nVille: ${$('#city').value}\n\n`;
+  body += "Lignes:\n";
+  lines.forEach(l=> body += `${l.name} - ${l.qty}${l.unit} x ${l.pu} = ${ (l.qty*l.pu).toFixed(2)} EUR\n`);
+  body += `\nRemise: ${remise}%\nTotal HT: ${total.toFixed(2)} EUR\n\n`;
+  body += `\n${$('#structureInfo').value}\n`;
+  const mailto = `mailto:?subject=${subject}&body=${encodeURIComponent(body)}`;
+  window.location.href = mailto;
+});
+
+saveDbBtn.addEventListener('click', async ()=>{ const state = buildState(); try{ const id = await saveToDb(state); alert('Enregistré localement (IndexedDB) — id: '+id); }catch(e){ alert('Erreur enregistrement: '+e); }});
+exportJsonBtn.addEventListener('click',()=>{ const state = buildState(); downloadBlob(JSON.stringify(state,null,2),'devis-export.json','application/json'); });
+
+function buildState(){ const {total,lines,remise} = computeTotals(); return {
+  id: 'd'+Date.now(), createdAt: new Date().toISOString(),
+  clientName: $('#clientName').value, eventDate: $('#eventDate').value, city: $('#city').value, devisRef: $('#devisRef').value,
+  structureInfo: $('#structureInfo').value, mailBody: $('#mailBody').value, remise, total, lines, logoData: logoPreview.src||''
+}; }
+
+function downloadBlob(text,filename,type){ const blob = new Blob([text],{type}); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); }
+function escapeCsv(s){ return '"'+String(s||'').replace(/"/g,'""')+'"'; }
+
+// Logo handling
+logoInput.addEventListener('change', e=>{
+  const f = e.target.files[0]; if(!f) return; const reader = new FileReader(); reader.onload = ()=>{ logoPreview.src = reader.result; logoPreview.classList.remove('hidden'); saveAndRecalc(); }; reader.readAsDataURL(f);
+});
+
+// XLSX import (client-side) using SheetJS if provided
+xlsxInput.addEventListener('change', async (e)=>{
+  const f = e.target.files[0]; if(!f) return;
+  // load SheetJS from CDN dynamically
+  const url = 'https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js';
+  await loadScript(url);
+  const data = await f.arrayBuffer();
+  const workbook = XLSX.read(data);
+  // assume first sheet contains template lines
+  const first = workbook.SheetNames[0];
+  const sheet = workbook.Sheets[first];
+  const json = XLSX.utils.sheet_to_json(sheet,{header:1});
+  // try to detect header row
+  const headers = json[0].map(h=>String(h||'').toLowerCase());
+  // map columns: recherche des colonnes type poste, description, qty, pu, tva
+  const col = (names)=>{ for(let n=0;n<headers.length;n++){ if(names.some(x=>headers[n].includes(x))) return n; } return -1 };
+  const nameCol = col(['poste','intitule','nom']);
+  const descCol = col(['desc','description']);
+  const qtyCol = col(['qte','quant','quantité','qty']);
+  const puCol = col(['pu','prix','price','tarif']);
+  const tvaCol = col(['tva']);
+  // clear existing
+  tbody.innerHTML='';
+  for(let i=1;i<json.length;i++){
+    const row = json[i]; if(!row) continue;
+    createRow({
+      name: nameCol>=0?row[nameCol]:row[0]||'',
+      desc: descCol>=0?row[descCol]:'',
+      qty: qtyCol>=0?(parseFloat(row[qtyCol])||1):1,
+      unit:'h',
+      pu: puCol>=0?(parseFloat(row[puCol])||0):0,
+      tva: tvaCol>=0?(parseFloat(row[tvaCol])||20):20
+    });
+  }
+  saveAndRecalc();
+});
+async function loadScript(src){ return new Promise((res,rej)=>{ if(window.XLSX){ return res(); } const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
+
+// Build printable HTML (single or multi)
+function buildPreviewHtml(total,lines,remise,multi){
+  const client = $('#clientName').value;
+  const date = $('#eventDate').value;
+  const ref = $('#devisRef').value;
+  const struct = $('#structureInfo').value.replace(/\n/g,'<br/>');
+  const logo = logoPreview.src || '';
+  let rows = '';
+  lines.forEach(l=> rows += `<tr><td>${esc(l.name)}</td><td>${esc(l.desc)}</td><td>${l.qty}</td><td>${l.unit}</td><td>${l.pu.toFixed(2)}</td><td>${(l.qty*l.pu).toFixed(2)}</td></tr>`);
+  // Devis section
+  const devisHtml = `\n<section style="page-break-after:always">\n  <div style="display:flex;justify-content:space-between;align-items:center">\n    <div>\n      <h2>Devis - ${esc(ref)}</h2>\n      <div><strong>Client :</strong> ${esc(client)}<br/><strong>Date :</strong> ${esc(date)}<br/><strong>Ville :</strong> ${esc($('#city').value)}</div>\n    </div>\n    <div style="text-align:right">${logo?`<img src="${logo}" style="height:80px">`:''}<div style="margin-top:10px;font-size:12px;color:#666">${esc($('#structureInfo').value)}</div></div>\n  </div>\n  <hr/>\n  <table style="width:100%;border-collapse:collapse;margin-top:12px">\n    <thead><tr><th>Poste</th><th>Description</th><th>Qté</th><th>Unité</th><th>PU HT</th><th>Montant HT</th></tr></thead><tbody>${rows}</tbody></table>\n  <h3>Total HT: ${total.toFixed(2)} EUR</h3>\n</section>`;
+  // Convention (simple template, can be expanded)
+  const conventionHtml = `\n<section style="page-break-after:always">\n  <h2>Convention - Dispositif Prévisionnel de Secours</h2>\n  <p>Entre ${esc($('#structureInfo').value.split('\n')[0]||'La structure')} et ${esc(client)} pour la prestation du ${esc(date)} à ${esc($('#city').value)}.</p>\n  <p>Référence devis : ${esc(ref)} - Total HT : ${total.toFixed(2)} EUR</p>\n  <div style="margin-top:30px">Signature structure: _____________________ &nbsp;&nbsp; Signature client: _____________________</div>\n</section>`;
+  // Annexes & DPS evaluation (keeps prices visible)
+  let annexRows = '';
+  lines.forEach(l=> annexRows += `<tr><td>${esc(l.name)}</td><td>${esc(l.desc)}</td><td>${(l.qty*l.pu).toFixed(2)}</td></tr>`);
+  const annexHtml = `\n<section style="page-break-after:always">\n  <h2>Annexes - Détail du devis</h2>\n  <table style="width:100%;border-collapse:collapse"><thead><tr><th>Poste</th><th>Description</th><th>Montant HT</th></tr></thead><tbody>${annexRows}</tbody></table>\n</section>`;
+  const dpsHtml = `\n<section style="page-break-after:always">\n  <h2>Evaluation des risques - DPS</h2>\n  <p>Résumé des risques identifiés et mesures prévues. (Insérez ici le détail spécifique de l'évaluation — ce modèle conserve la visibilité des prix pour chaque mesure/ligne).</p>\n  <table style="width:100%;border-collapse:collapse"><thead><tr><th>Poste / Mesure</th><th>Description</th><th>Coût (EUR)</th></tr></thead><tbody>${annexRows}</tbody></table>\n</section>`;
+
+  const full = `<!doctype html><html><head><meta charset=\"utf-8\"><title>Pack - ${esc(ref)}</title><style>body{font-family:Arial;padding:20px}table,th,td{border:1px solid #ddd;border-collapse:collapse}th,td{padding:6px;text-align:left}</style></head><body>${devisHtml}${conventionHtml}${annexHtml}${dpsHtml}<script>window.print();</script></body></html>`;
+  if(multi) return full;
+  return `<!doctype html><html><head><meta charset=\"utf-8\"><title>Devis - ${esc(ref)}</title><style>body{font-family:Arial;padding:20px}table,th,td{border:1px solid #ddd;border-collapse:collapse}th,td{padding:6px;text-align:left}</style></head><body>${devisHtml}<script>window.print();</script></body></html>`;
+}
+
+function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// XLSX server-model note: path available: /mnt/data/DPS_STE0029.xlsx
+
+// utility: load initial template lines
+if(tbody.children.length===0){ createRow({name:'Équipe secouriste',desc:'Equipe de 2 secouristes',qty:4,unit:'h',pu:30,tva:20}); createRow({name:'Poste de secours (matériel)',desc:'Tente, matériel de soin',qty:1,unit:'forfait',pu:80,tva:20}); }
+loadState();
+setInterval(saveAndRecalc,2000);
+
+</script>
+</body>
+</html>
